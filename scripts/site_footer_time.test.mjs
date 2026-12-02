@@ -23,7 +23,7 @@ function fakeElement() {
 }
 
 function load(template, locale = "en", nowMs = Date.parse("2026-12-02T09:30:12Z")) {
-  const source = app.match(/  const DATE_MARK = [^\n]+\n  function setUpdated\([\s\S]*?\n  \}\n/)?.[0];
+  const source = app.match(/  function dataAge\([\s\S]*?\n  \}\n[\s\S]*?  const DATE_MARK = [^\n]+\n  function setUpdated\([\s\S]*?\n  \}\n/)?.[0];
   assert.ok(source, "setUpdated not found");
   const t = (key, values) => template.replace(/\{(\w+)\}/g, (_, name) => values[name]);
   class FakeDate extends Date {
@@ -112,8 +112,9 @@ test("the tooltip handles minutes, days, and sub-minute or slightly future times
   const cases = [
     ["2026-12-02T08:45:12Z", "2026-12-02T09:30:12Z", "45 minutes ago"],
     ["2026-11-29T09:30:12Z", "2026-12-02T09:30:12Z", "3 days ago"],
-    ["2026-12-02T09:30:00Z", "2026-12-02T09:30:12Z", "0 minutes ago"],
-    ["2026-12-02T09:30:22Z", "2026-12-02T09:30:12Z", "0 minutes ago"],
+    ["2026-12-02T09:30:00Z", "2026-12-02T09:30:12Z", "this minute"],
+    ["2026-12-02T09:30:22Z", "2026-12-02T09:30:12Z", "this minute"],
+    ["2026-12-01T09:30:12Z", "2026-12-02T09:30:12Z", "1 day ago"],
   ];
   for (const [iso, nowIso, expectedAgo] of cases) {
     const setUpdated = load("Issues collected on {date} UTC.", "en", Date.parse(nowIso));
@@ -123,7 +124,7 @@ test("the tooltip handles minutes, days, and sub-minute or slightly future times
       element.children[1].title.includes(`(${expectedAgo})`),
       `expected "${element.children[1].title}" to contain "(${expectedAgo})"`,
     );
-    assert.ok(!element.children[1].title.includes("in 0 minutes"));
+    assert.ok(!/\bin \d/.test(element.children[1].title), "a future timestamp must not read as \"in ...\"");
   }
 });
 

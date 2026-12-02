@@ -122,6 +122,19 @@
     element.title = exactDate(isoDate);
   }
 
+  // How old the data is ("5 hours ago"), translated by Intl.RelativeTimeFormat with the page locale.
+  // Under a minute, or a clock that runs a little behind, reads as "this minute". Invalid dates give "".
+  function dataAge(isoDate, now = Date.now()) {
+    const at = Date.parse(isoDate);
+    if (Number.isNaN(at)) return "";
+    const minutes = Math.floor((now - at) / 60000);
+    if (minutes < 1) return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "minute");
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+    if (minutes < 60) return rtf.format(-minutes, "minute");
+    if (minutes < 24 * 60) return rtf.format(-Math.floor(minutes / 60), "hour");
+    return rtf.format(-Math.floor(minutes / (24 * 60)), "day");
+  }
+
   // Footer sentence with only the date inside a <time>, like updated_time in scripts/radar.py.
   // The translated text is split at the {date} placeholder, so no string is parsed as HTML.
   const DATE_MARK = "\uE000";
@@ -139,17 +152,10 @@
       timeStyle: "short",
       timeZone: "UTC",
     });
-    const minutes = Math.max(0, Math.floor((Date.now() - parsed) / 60000));
-    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
-    const ago = minutes < 60
-      ? rtf.format(-minutes || -0, "minute")
-      : minutes < 1440
-        ? rtf.format(-Math.floor(minutes / 60), "hour")
-        : rtf.format(-Math.floor(minutes / 1440), "day");
     const time = document.createElement("time");
     time.dateTime = isoDate;
     time.textContent = dateText;
-    time.title = `${exact} UTC (${ago})`;
+    time.title = `${exact} UTC (${dataAge(isoDate)})`;
     element.replaceChildren(text.slice(0, at), time, text.slice(at + DATE_MARK.length).replaceAll(DATE_MARK, dateText));
   }
 
