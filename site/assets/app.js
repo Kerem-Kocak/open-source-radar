@@ -128,14 +128,28 @@
   function setUpdated(element, isoDate, dateText) {
     const text = t("footer.updated", { date: DATE_MARK });
     const at = text.indexOf(DATE_MARK);
+    const parsed = Date.parse(isoDate);
     // A missing or broken generated_at would give an invalid datetime attribute, so keep plain text then.
-    if (at < 0 || Number.isNaN(Date.parse(isoDate))) {
+    if (at < 0 || Number.isNaN(parsed)) {
       element.textContent = text.replaceAll(DATE_MARK, dateText);
       return;
     }
+    const exact = new Date(parsed).toLocaleString(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "UTC",
+    });
+    const minutes = Math.max(0, Math.floor((Date.now() - parsed) / 60000));
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+    const ago = minutes < 60
+      ? rtf.format(-minutes || -0, "minute")
+      : minutes < 1440
+        ? rtf.format(-Math.floor(minutes / 60), "hour")
+        : rtf.format(-Math.floor(minutes / 1440), "day");
     const time = document.createElement("time");
     time.dateTime = isoDate;
     time.textContent = dateText;
+    time.title = `${exact} UTC (${ago})`;
     element.replaceChildren(text.slice(0, at), time, text.slice(at + DATE_MARK.length).replaceAll(DATE_MARK, dateText));
   }
 

@@ -8,7 +8,7 @@ const i18n = readFileSync(new URL("../site/assets/i18n.js", import.meta.url), "u
 // A tiny stand-in for the DOM: just enough to see which nodes setUpdated builds.
 function fakeDocument() {
   return {
-    createElement: (tag) => ({ tag, dateTime: "", textContent: "" }),
+    createElement: (tag) => ({ tag, dateTime: "", textContent: "", title: "" }),
   };
 }
 
@@ -22,11 +22,21 @@ function fakeElement() {
   };
 }
 
-function load(template) {
+function load(template, locale = "en", nowMs = Date.parse("2026-12-02T09:30:12Z")) {
   const source = app.match(/  const DATE_MARK = [^\n]+\n  function setUpdated\([\s\S]*?\n  \}\n/)?.[0];
   assert.ok(source, "setUpdated not found");
   const t = (key, values) => template.replace(/\{(\w+)\}/g, (_, name) => values[name]);
-  return new Function("t", "document", `${source}; return setUpdated;`)(t, fakeDocument());
+  class FakeDate extends Date {
+    static now() {
+      return nowMs;
+    }
+  }
+  return new Function("t", "locale", "document", "Date", `${source}; return setUpdated;`)(
+    t,
+    locale,
+    fakeDocument(),
+    FakeDate,
+  );
 }
 
 test("only the date goes inside the <time> element", () => {
@@ -84,4 +94,57 @@ test("the footer is built with setUpdated, and every locale keeps the {date} pla
   const messages = [...i18n.matchAll(/"footer\.updated": "([^"\n]*)"/g)].map((m) => m[1]);
   assert.ok(messages.length > 1);
   for (const message of messages) assert.match(message, /\{date\}/);
+});
+
+test("the footer <time> gets an exact UTC and relative-age title tooltip", () => {
+  const setUpdated = load(
+    "Issues collected on {date} UTC.",
+    "en",
+    Date.parse("2026-12-02T09:30:12Z"),
+  );
+  const element = fakeElement();
+  setUpdated(element, "2026-12-02T04:30:12Z", "Dec 2, 2026, 4:30 AM");
+  const title = element.children[1].title.replaceAll("\u202f", " ");
+  assert.equal(title, "Dec 2, 2026, 4:30 AM UTC (5 hours ago)");
+});
+
+test("the tooltip handles minutes, days, and sub-minute or slightly future timestamps", () => {
+  const cases = [
+    ["2026-12-02T08:45:12Z", "2026-12-02T09:30:12Z", "45 minutes ago"],
+    ["2026-11-29T09:30:12Z", "2026-12-02T09:30:12Z", "3 days ago"],
+    ["2026-12-02T09:30:00Z", "2026-12-02T09:30:12Z", "0 minutes ago"],
+    ["2026-12-02T09:30:22Z", "2026-12-02T09:30:12Z", "0 minutes ago"],
+  ];
+  for (const [iso, nowIso, expectedAgo] of cases) {
+    const setUpdated = load("Issues collected on {date} UTC.", "en", Date.parse(nowIso));
+    const element = fakeElement();
+    setUpdated(element, iso, "Dec 2, 2026");
+    assert.ok(
+      element.children[1].title.includes(`(${expectedAgo})`),
+      `expected "${element.children[1].title}" to contain "(${expectedAgo})"`,
+    );
+    assert.ok(!element.children[1].title.includes("in 0 minutes"));
+  }
+});
+
+test("the tooltip uses the current locale for both date and relative age", () => {
+  const enElement = fakeElement();
+  load("Issues collected on {date} UTC.", "en", Date.parse("2026-12-02T09:30:12Z"))(
+    enElement,
+    "2026-12-02T04:30:12Z",
+    "Dec 2, 2026, 4:30 AM",
+  );
+  for (const locale of ["es", "pl"]) {
+    const element = fakeElement();
+    load("Issues collected on {date} UTC.", locale, Date.parse("2026-12-02T09:30:12Z"))(
+      element,
+      "2026-12-02T04:30:12Z",
+      "...",
+    );
+    const title = element.children[1].title;
+    const expectedAgo = new Intl.RelativeTimeFormat(locale, { numeric: "always" }).format(-5, "hour");
+    assert.notEqual(title, enElement.children[1].title);
+    assert.ok(title.includes("UTC"), `${locale} title should include UTC: ${title}`);
+    assert.ok(title.includes(`(${expectedAgo})`), `${locale} title missing ${expectedAgo}: ${title}`);
+  }
 });
